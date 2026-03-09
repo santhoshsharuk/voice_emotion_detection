@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# Uploads
+uploads/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Logs
+logs/
+
+# Model grid search results
+grid/*.pickle
+
+# Features (large numpy files)
+features/*.npy
+
+# Audio data
+data/training/
+data/validation/
+data/emodb/
+data/train-custom/
+data/test-custom/

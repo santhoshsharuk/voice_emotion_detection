@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Speech Emotion Recognition</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0a1628, #0d2137, #0a1628);
+            height: 100vh;
+            overflow: hidden;
+            color: #fff;
+            transition: background 1.8s ease;
+        }
+
+        /* ── Emotion wave canvas ────────────────── */
+        #waveCanvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 1.5s ease;
+        }
+        #waveCanvas.active { opacity: 1; }
+
+        /* ── Floating particles ─────────────────── */
+        .particles {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            overflow: hidden;
+        }
+        .particles span {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(6,182,212,0.15);
+            animation: float linear infinite;
+        }
+        @keyframes float {
+            0%   { transform: translateY(100vh) scale(0); opacity: 0; }
+            10%  { opacity: 1; }
+            90%  { opacity: 1; }
+            100% { transform: translateY(-10vh) scale(1); opacity: 0; }
+        }
+
+        /* ── Top bar ───────────────────────────── */
+        .topbar {
+            height: 52px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255,255,255,0.06);
+            backdrop-filter: blur(24px) saturate(1.4);
+            -webkit-backdrop-filter: blur(24px) saturate(1.4);
+            background-size: 200% 100%;
+            animation: shimmerBg 4s ease infinite;
+            border-bottom: 1px solid rgba(255,255,255,0.12);
+            box-shadow: 0 2px 24px rgba(0,0,0,0.3);
+            font-size: 1.2rem;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            flex-shrink: 0;
+            position: relative;
+            z-index: 2;
+        }
+        @keyframes shimmerBg {
+            0%   { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+
+        /* ── Main grid ─────────────────────────── */
+        .main {
+            display: grid;
+            grid-template-columns: 340px 1fr;
+            height: calc(100vh - 52px);
+            position: relative;
+            z-index: 1;
+        }
+
+        /* ── Left panel ────────────────────────── */
+        .left {
+            padding: 18px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            border-right: 1px solid rgba(255,255,255,0.12);
+            overflow-y: auto;
+            background: rgba(255,255,255,0.05);
+            backdrop-filter: blur(28px) saturate(1.5);
+            -webkit-backdrop-filter: blur(28px) saturate(1.5);
+            box-shadow: 4px 0 32px rgba(0,0,0,0.25);
+            animation: slideInLeft 0.6s cubic-bezier(.16,1,.3,1) both;
+        }
+        @keyframes slideInLeft {
+            from { opacity: 0; transform: translateX(-30px); }
+            to   { opacity: 1; transform: translateX(0); }
+        }
+
+        .drop-zone {
+            border: 2px dashed rgba(255,255,255,0.22);
+            border-radius: 14px;
+            padding: 22px 14px;
+            text-align: center;
+            cursor: pointer;
+            background: rgba(255,255,255,0.04);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 16px rgba(0,0,0,0.15);
+            transition: background 0.3s, border-color 0.3s, box-shadow 0.3s, transform 0.2s;
+            flex-shrink: 0;
+        }
+        .drop-zone:hover, .drop-zone.drag-over {
+            background: rgba(255,255,255,0.06);
+            border-color: #06b6d4;
+            box-shadow: 0 0 20px rgba(6,182,212,0.3);
+            transform: scale(1.01);
+        }
+        .drop-zone .icon { font-size: 2rem; margin-bottom: 6px; animation: bounce 2s ease infinite; }
+        @keyframes bounce {
+            0%,100% { transform: translateY(0); }
+            50%     { transform: translateY(-6px); }
+        }
+        .drop-zone p { color: rgba(255,255,255,0.55); font-size: 0.85rem; }
+        .drop-zone .file-name {
+            margin-top: 6px;
+            color: #22d3ee;
+            font-weight: 600;
+            font-size: 0.85rem;
+            word-break: break-all;
+        }
+        input[type="file"] { display: none; }
+
+        .btn {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid rgba(255,255,255,0.18);
+            border-radius: 12px;
+            background: linear-gradient(135deg, rgba(8,145,178,0.7), rgba(34,211,238,0.6));
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 20px rgba(6,182,212,0.25);
+            color: #fff;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s, transform 0.15s, box-shadow 0.3s;
+            flex-shrink: 0;
+            position: relative;
+            overflow: hidden;
+        }
+        .btn::after {
+            content: '';
+            position: absolute;
+            top: -50%; left: -75%;
+            width: 50%; height: 200%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+            transform: skewX(-20deg);
+            transition: left 0.6s;
+        }
+        .btn:hover::after:not(:disabled) { left: 125%; }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn:hover:not(:disabled) { opacity: 0.88; transform: translateY(-1px); box-shadow: 0 4px 20px rgba(6,182,212,0.45); }
+        .btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+
+        .error-msg {
+            padding: 10px;
+            background: rgba(239,68,68,0.1);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(239,68,68,0.25);
+            border-radius: 10px;
+            color: #fca5a5;
+            font-size: 0.82rem;
+            display: none;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+        }
+        .error-msg.show { display: block; }
+
+        /* ── Emotion badge ─────────────────────── */
+        .emotion-badge {
+            text-align: center;
+            font-size: 1.3rem;
+            font-weight: 700;
+            padding: 12px 10px;
+            border-radius: 14px;
+            background: rgba(6,182,212,0.12);
+            backdrop-filter: blur(20px) saturate(1.4);
+            -webkit-backdrop-filter: blur(20px) saturate(1.4);
+            text-transform: capitalize;
+            flex-shrink: 0;
+            display: none;
+            border: 1px solid rgba(6,182,212,0.3);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 4px 24px rgba(6,182,212,0.18);
+        }
+        .emotion-badge.show {
+            display: block;
+            animation: popIn 0.5s cubic-bezier(.16,1,.3,1) both, glowPulse 2s ease-in-out 0.5s infinite;
+        }
+        @keyframes popIn {
+            from { opacity: 0; transform: scale(0.7); }
+            to   { opacity: 1; transform: scale(1); }
+        }
+        @keyframes glowPulse {
+            0%,100% { box-shadow: 0 0 8px rgba(6,182,212,0.2); }
+            50%     { box-shadow: 0 0 22px rgba(6,182,212,0.5); }
+        }
+
+        /* ── Probability bars ──────────────────── */
+        .bars { flex: 1; min-height: 0; overflow-y: auto; }
+        .bar-group { margin-bottom: 7px; }
+        .bar-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.78rem;
+            margin-bottom: 3px;
+            text-transform: capitalize;
+        }
+        .bar-track {
+            height: 8px;
+            background: rgba(255,255,255,0.06);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            border-radius: 6px;
+            overflow: hidden;
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.2);
+        }
+        .bar-fill {
+            height: 100%;
+            border-radius: 5px;
+            background: linear-gradient(90deg, #0891b2, #22d3ee);
+            width: 0;
+            animation: barGrow 0.8s cubic-bezier(.16,1,.3,1) forwards;
+        }
+        @keyframes barGrow {
+            to { width: var(--bar-width); }
+        }
+        .bar-group {
+            margin-bottom: 7px;
+            animation: fadeUp 0.4s cubic-bezier(.16,1,.3,1) both;
+        }
+
+        /* ── Right panel ───────────────────────── */
+        .right {
+            display: grid;
+            grid-template-rows: 1fr 1fr 1fr;
+            gap: 10px;
+            padding: 14px 18px;
+            overflow: hidden;
+            animation: slideInRight 0.6s cubic-bezier(.16,1,.3,1) 0.15s both;
+        }
+        @keyframes slideInRight {
+            from { opacity: 0; transform: translateX(30px); }
+            to   { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        .visual-card {
+            background: rgba(255,255,255,0.045);
+            backdrop-filter: blur(28px) saturate(1.5);
+            -webkit-backdrop-filter: blur(28px) saturate(1.5);
+            border: 1px solid rgba(255,255,255,0.13);
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            min-height: 0;
+            transition: border-color 0.3s, box-shadow 0.3s, transform 0.3s;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 8px 32px rgba(0,0,0,0.25);
+            position: relative;
+        }
+        .visual-card::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 16px;
+            background: linear-gradient(135deg, rgba(255,255,255,0.08) 0%, transparent 50%, rgba(255,255,255,0.03) 100%);
+            pointer-events: none;
+        }
+        .visual-card:hover {
+            border-color: rgba(6,182,212,0.35);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 8px 40px rgba(6,182,212,0.2);
+            transform: translateY(-2px);
+        }
+        .visual-card.loaded {
+            animation: cardReveal 0.5s cubic-bezier(.16,1,.3,1) both;
+        }
+        @keyframes cardReveal {
+            from { opacity: 0; transform: scale(0.95) translateY(12px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .visual-card .card-title {
+            font-size: 0.82rem;
+            font-weight: 600;
+            padding: 8px 14px;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            background: rgba(255,255,255,0.03);
+        }
+        .visual-card .card-body {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 6px;
+            position: relative;
+        }
+        .visual-card .card-body img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            border-radius: 6px;
+            animation: imgFade 0.6s ease both;
+        }
+        @keyframes imgFade {
+            from { opacity: 0; filter: blur(8px); }
+            to   { opacity: 1; filter: blur(0); }
+        }
+        .visual-card .card-body canvas {
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        .placeholder {
+            color: rgba(255,255,255,0.2);
+            font-size: 0.85rem;
+            text-align: center;
+            animation: pulse 3s ease-in-out infinite;
+        }
+        @keyframes pulse {
+            0%,100% { opacity: 0.4; }
+            50%     { opacity: 1; }
+        }
+
+        .error-msg.show {
+            animation: shakeX 0.5s ease;
+        }
+        @keyframes shakeX {
+            0%,100% { transform: translateX(0); }
+            20%     { transform: translateX(-8px); }
+            40%     { transform: translateX(8px); }
+            60%     { transform: translateX(-5px); }
+            80%     { transform: translateX(5px); }
+        }
+
+        .spinner {
+            display: inline-block;
+            width: 16px; height: 16px;
+            border: 2px solid rgba(255,255,255,0.3);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+            vertical-align: middle;
+            margin-right: 6px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- Emotion wave background -->
+<canvas id="waveCanvas"></canvas>
+
+<!-- Floating particles background -->
+<div class="particles" id="particles"></div>
+
+<div class="topbar">🎙️ Speech Emotion Recognition</div>
+
+<div class="main">
+    <!-- ══ LEFT PANEL ══════════════════════════ -->
+    <div class="left">
+        <div class="drop-zone" id="dropZone">
+            <div class="icon">📁</div>
+            <p>Drag & drop audio here<br>or <strong>click to browse</strong></p>
+            <div class="file-name" id="fileName"></div>
+        </div>
+        <input type="file" id="fileInput" accept=".wav,.mp3,.ogg,.flac,.m4a">
+        <button class="btn" id="predictBtn" disabled>Detect Emotion</button>
+        <div class="error-msg" id="errorMsg"></div>
+        <div class="emotion-badge" id="emotionBadge"></div>
+        <div class="bars" id="bars"></div>
+    </div>
+
+    <!-- ══ RIGHT PANEL ═════════════════════════ -->
+    <div class="right">
+        <div class="visual-card">
+            <div class="card-title">🎧 Audio Waveform</div>
+            <div class="card-body">
+                <img id="waveformImg" style="display:none" alt="Waveform">
+                <div class="placeholder" id="waveformPH">Upload audio to view waveform</div>
+            </div>
+        </div>
+        <div class="visual-card">
+            <div class="card-title">📊 Mel Spectrogram</div>
+            <div class="card-body">
+                <img id="melImg" style="display:none" alt="Mel Spectrogram">
+                <div class="placeholder" id="melPH">Upload audio to view spectrogram</div>
+            </div>
+        </div>
+        <div class="visual-card">
+            <div class="card-title">📉 Emotion Probability Chart</div>
+            <div class="card-body">
+                <canvas id="probChart" style="display:none"></canvas>
+                <div class="placeholder" id="chartPH">Upload audio to view chart</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const EMOJIS = {
+    happy:'😄', sad:'😢', angry:'😠', neutral:'😐',
+    fear:'😨', calm:'😌', disgust:'🤢', ps:'😮', boredom:'😑'
+};
+
+const dropZone   = document.getElementById('dropZone');
+const fileInput  = document.getElementById('fileInput');
+const fileName   = document.getElementById('fileName');
+const predictBtn = document.getElementById('predictBtn');
+const emotionBadge = document.getElementById('emotionBadge');
+const barsDiv    = document.getElementById('bars');
+const errorMsg   = document.getElementById('errorMsg');
+
+let selectedFile = null;
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    if (e.dataTransfer.files.length) selectFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files.length) selectFile(fileInput.files[0]); });
+
+function selectFile(file) {
+    selectedFile = file;
+    fileName.textContent = file.name;
+    predictBtn.disabled = false;
+    emotionBadge.classList.remove('show');
+    barsDiv.innerHTML = '';
+    errorMsg.classList.remove('show');
+    resetVisuals();
+}
+
+function resetVisuals() {
+    ['waveformImg','melImg'].forEach(id => { const el=document.getElementById(id); el.style.display='none'; el.src=''; });
+    document.getElementById('probChart').style.display='none';
+    document.getElementById('waveformPH').style.display='';
+    document.getElementById('melPH').style.display='';
+    document.getElementById('chartPH').style.display='';
+}
+
+predictBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+    predictBtn.disabled = true;
+    predictBtn.innerHTML = '<span class="spinner"></span> Analyzing…';
+    emotionBadge.classList.remove('show');
+    barsDiv.innerHTML = '';
+    errorMsg.classList.remove('show');
+    resetVisuals();
+
+    const form = new FormData();
+    form.append('audio', selectedFile);
+
+    try {
+        const res = await fetch('/predict', { method:'POST', body:form });
+        const data = await res.json();
+        if (data.error) showError(data.error);
+        else showResult(data);
+    } catch { showError('Could not reach the server.'); }
+    finally {
+        predictBtn.disabled = false;
+        predictBtn.textContent = 'Detect Emotion';
+    }
+});
+
+function showError(msg) { errorMsg.textContent=msg; errorMsg.classList.add('show'); }
+
+let probChartInstance = null;
+
+function showResult({ emotion, probabilities, waveform, melSpectrogram }) {
+    const emoji = EMOJIS[emotion] || '🎵';
+    emotionBadge.innerHTML = `<span style="margin-right:6px">${emoji}</span>${emotion}`;
+    emotionBadge.classList.add('show');
+
+    // Trigger emotion-based wave color shift
+    setEmotionTheme(emotion);
+
+    const sorted = Object.entries(probabilities).sort((a,b) => b[1]-a[1]);
+    barsDiv.innerHTML = sorted.map(([emo,pct], i) => `
+        <div class="bar-group" style="animation-delay:${i * 0.08}s">
+            <div class="bar-label"><span>${EMOJIS[emo]||''} ${emo}</span><span>${pct}%</span></div>
+            <div class="bar-track"><div class="bar-fill" style="--bar-width:${pct}%; animation-delay:${i * 0.1 + 0.2}s"></div></div>
+        </div>`).join('');
+
+    // Waveform
+    const wfCard = document.querySelectorAll('.visual-card')[0];
+    const wfImg = document.getElementById('waveformImg');
+    wfImg.src = 'data:image/png;base64,' + waveform;
+    wfImg.style.display = '';
+    document.getElementById('waveformPH').style.display = 'none';
+    wfCard.classList.remove('loaded'); void wfCard.offsetWidth; wfCard.classList.add('loaded');
+
+    // Mel
+    const melCard = document.querySelectorAll('.visual-card')[1];
+    const mImg = document.getElementById('melImg');
+    mImg.src = 'data:image/png;base64,' + melSpectrogram;
+    mImg.style.display = '';
+    document.getElementById('melPH').style.display = 'none';
+    setTimeout(() => { melCard.classList.remove('loaded'); void melCard.offsetWidth; melCard.classList.add('loaded'); }, 150);
+
+    // Chart
+    const chartCard = document.querySelectorAll('.visual-card')[2];
+    const canvas = document.getElementById('probChart');
+    canvas.style.display = '';
+    document.getElementById('chartPH').style.display = 'none';
+    setTimeout(() => { chartCard.classList.remove('loaded'); void chartCard.offsetWidth; chartCard.classList.add('loaded'); }, 300);
+    const ctx = canvas.getContext('2d');
+    if (probChartInstance) probChartInstance.destroy();
+
+    const COLORS = {
+        happy:'#facc15', sad:'#60a5fa', angry:'#f87171', neutral:'#a3a3a3',
+        fear:'#a78bfa', calm:'#34d399', disgust:'#4ade80', ps:'#fb923c', boredom:'#94a3b8'
+    };
+    const labels = sorted.map(([e]) => (EMOJIS[e]||'')+' '+e);
+    const values = sorted.map(([,v]) => v);
+    const colors = sorted.map(([e]) => COLORS[e]||'#06b6d4');
+
+    probChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [{
+                data: values,
+                backgroundColor: colors.map(c => c+'cc'),
+                borderColor: colors,
+                borderWidth: 1.5,
+                borderRadius: 5,
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend:{display:false}, tooltip:{ callbacks:{ label: c => c.parsed.x+'%' } } },
+            scales: {
+                x: { max:100, ticks:{color:'#aaa', callback:v=>v+'%'}, grid:{color:'rgba(255,255,255,0.05)'} },
+                y: { ticks:{color:'#ddd', font:{size:12}}, grid:{display:false} }
+            }
+        }
+    });
+}
+
+// ── Emotion wave animation ─────────────────
+const EMOTION_THEMES = {
+    happy:   { bg: ['#1a1400','#2d2200','#1a1400'], wave: ['rgba(250,204,21,0.35)','rgba(245,158,11,0.25)','rgba(251,191,36,0.15)'] },
+    sad:     { bg: ['#0a1628','#0c1e3a','#0a1628'], wave: ['rgba(96,165,250,0.35)','rgba(59,130,246,0.25)','rgba(147,197,253,0.15)'] },
+    angry:   { bg: ['#1c0a0a','#2a0f0f','#1c0a0a'], wave: ['rgba(248,113,113,0.35)','rgba(239,68,68,0.25)','rgba(252,165,165,0.15)'] },
+    neutral: { bg: ['#111318','#191b22','#111318'], wave: ['rgba(156,163,175,0.3)','rgba(107,114,128,0.2)','rgba(209,213,219,0.12)'] },
+    fear:    { bg: ['#120a28','#1e1040','#120a28'], wave: ['rgba(167,139,250,0.35)','rgba(139,92,246,0.25)','rgba(196,181,253,0.15)'] },
+    calm:    { bg: ['#061a14','#0a2b22','#061a14'], wave: ['rgba(52,211,153,0.35)','rgba(16,185,129,0.25)','rgba(110,231,183,0.15)'] },
+    disgust: { bg: ['#0a1c0a','#102e10','#0a1c0a'], wave: ['rgba(74,222,128,0.35)','rgba(34,197,94,0.25)','rgba(134,239,172,0.15)'] },
+};
+
+const waveCanvas = document.getElementById('waveCanvas');
+const wCtx = waveCanvas.getContext('2d');
+let waveColors = ['rgba(6,182,212,0.2)','rgba(6,182,212,0.12)','rgba(6,182,212,0.06)'];
+let targetWaveColors = waveColors.slice();
+let waveTime = 0;
+let waveAnimId = null;
+
+function resizeWaveCanvas() {
+    waveCanvas.width = window.innerWidth;
+    waveCanvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeWaveCanvas);
+resizeWaveCanvas();
+
+function parseRGBA(str) {
+    const m = str.match(/([\d.]+)/g);
+    return m ? m.map(Number) : [0,0,0,0];
+}
+function lerpRGBA(a, b, t) {
+    const ar = parseRGBA(a), br = parseRGBA(b);
+    return `rgba(${Math.round(ar[0]+(br[0]-ar[0])*t)},${Math.round(ar[1]+(br[1]-ar[1])*t)},${Math.round(ar[2]+(br[2]-ar[2])*t)},${(ar[3]+(br[3]-ar[3])*t).toFixed(3)})`;
+}
+
+let colorLerp = 1;
+let prevWaveColors = waveColors.slice();
+
+function drawWaves() {
+    waveTime += 0.008;
+    if (colorLerp < 1) {
+        colorLerp = Math.min(1, colorLerp + 0.012);
+        waveColors = prevWaveColors.map((c, i) => lerpRGBA(c, targetWaveColors[i], colorLerp));
+    }
+    const W = waveCanvas.width, H = waveCanvas.height;
+    wCtx.clearRect(0, 0, W, H);
+
+    const waves = [
+        { color: waveColors[0], amp: H * 0.08, freq: 0.003, speed: 0.6, yOff: 0.55 },
+        { color: waveColors[1], amp: H * 0.06, freq: 0.004, speed: -0.4, yOff: 0.62 },
+        { color: waveColors[2], amp: H * 0.10, freq: 0.002, speed: 0.3, yOff: 0.72 },
+    ];
+
+    waves.forEach(w => {
+        wCtx.beginPath();
+        wCtx.moveTo(0, H);
+        for (let x = 0; x <= W; x += 3) {
+            const y = H * w.yOff
+                + Math.sin(x * w.freq + waveTime * w.speed) * w.amp
+                + Math.sin(x * w.freq * 1.8 + waveTime * w.speed * 0.7) * w.amp * 0.4;
+            wCtx.lineTo(x, y);
+        }
+        wCtx.lineTo(W, H);
+        wCtx.closePath();
+        wCtx.fillStyle = w.color;
+        wCtx.fill();
+    });
+    waveAnimId = requestAnimationFrame(drawWaves);
+}
+drawWaves();
+
+function setEmotionTheme(emotion) {
+    const theme = EMOTION_THEMES[emotion] || EMOTION_THEMES.neutral;
+    // Smooth background transition via CSS
+    document.body.style.background = `linear-gradient(135deg, ${theme.bg[0]}, ${theme.bg[1]}, ${theme.bg[2]})`;
+    // Smooth wave color transition via lerp
+    prevWaveColors = waveColors.slice();
+    targetWaveColors = theme.wave.slice();
+    colorLerp = 0;
+    waveCanvas.classList.add('active');
+}
+
+// ── Create floating particles ──────────────
+(function createParticles() {
+    const container = document.getElementById('particles');
+    for (let i = 0; i < 18; i++) {
+        const s = document.createElement('span');
+        const size = Math.random() * 6 + 3;
+        s.style.width = size + 'px';
+        s.style.height = size + 'px';
+        s.style.left = Math.random() * 100 + '%';
+        s.style.animationDuration = (Math.random() * 12 + 10) + 's';
+        s.style.animationDelay = (Math.random() * 8) + 's';
+        s.style.opacity = Math.random() * 0.3 + 0.1;
+        container.appendChild(s);
+    }
+})();
+</script>
+</body>
+</html>
